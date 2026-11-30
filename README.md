@@ -218,10 +218,12 @@ TOKEN=$(az acr login --name "$ACR" --expose-token --query accessToken -o tsv)
 echo "$TOKEN" | docker login "$SERVER" -u 00000000-0000-0000-0000-000000000000 --password-stdin
 docker build --platform linux/amd64 -t "$SERVER/upload-app:latest" -f src/upload-app/Dockerfile src/upload-app
 docker push "$SERVER/upload-app:latest"
-# the Bicep template deliberately has no ACR registry entry on the container app (AcrPull is
-# only assigned after the app exists — declaring it in Bicep deadlocks). Add it once manually:
+# pull auth uses the ACR admin user (Express environments, e.g. Azure for Students, reject
+# managed-identity registry auth). Bicep already configures it; re-apply to be safe:
 az containerapp registry set --name <containerAppName> --resource-group rg-clc3-<your-lastname> \
-  --server "$SERVER" --identity system
+  --server "$SERVER" \
+  --username "$(az acr credential show -n "$ACR" --query username -o tsv)" \
+  --password "$(az acr credential show -n "$ACR" --query 'passwords[0].value' -o tsv)"
 az containerapp update --name <containerAppName> --resource-group rg-clc3-<your-lastname> \
   --image "$SERVER/upload-app:latest"
 ```

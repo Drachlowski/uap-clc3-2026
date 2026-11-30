@@ -32,7 +32,7 @@ resource acr 'Microsoft.ContainerRegistry/registries@2025-11-01' = {
   }
   properties: {
     publicNetworkAccess: 'Enabled'
-    adminUserEnabled: false
+    adminUserEnabled: true // Express environments reject registry auth via managed identity (ExpressRegistrySystemIdentityNotSupported) -> admin credentials
   }
 }
 
@@ -77,15 +77,21 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           name: 'upload-token'
           value: uploadToken
         }
+        {
+          name: 'acr-password'
+          value: acr.listCredentials().passwords[0].value
+        }
       ]
-      // NOTE: no `registries` entry here on purpose. The placeholder image is
-      // public (MCR), and declaring the ACR with identity 'system' would make the
-      // platform mint an ACR token at first-revision time — but AcrPull for the
-      // app identity is only assigned by modules/rbac.bicep AFTER this module
-      // completes (chicken-and-egg -> "Operation expired"). Instead,
-      // containerapp-deploy.yml adds the registry credential together with the
-      // real image (`--registry-server ... --registry-identity system`), by which
-      // time rbac.bicep has granted AcrPull.
+      registries: [
+        {
+          server: acr.properties.loginServer
+          username: acr.listCredentials().username
+          passwordSecretRef: 'acr-password'
+        }
+      ]
+      // NOTE: registry auth uses the ACR admin user (password kept as an ACA secret).
+      // Managed-identity registry auth ('identity: system') is rejected on Express
+      // environments (ExpressRegistrySystemIdentityNotSupported), e.g. Azure for Students.
     }
     template: {
       containers: [
