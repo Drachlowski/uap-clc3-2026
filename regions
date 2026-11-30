@@ -1,1 +1,8 @@
 ["germanywestcentral","spaincentral","swedencentral","italynorth","francecentral"]
+
+https://ca-upload-s26slbbyj7sa2.gentlewave-f590441c.swedencentral.azurecontainerapps.io
+
+curl -H "X-Upload-Token: $UPLOAD_TOKEN" -F "file=@test.jpeg" https://<uploadAppFqdn>/upload
+# expect HTTP 200 + JSON {blobName, container, size, message}
+curl -H "X-Upload-Token: wrong-token" -F "file=@test.jpeg" https://<uploadAppFqdn>/upload
+# expect HTTP 401  (deliberate error for step 3)
