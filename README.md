@@ -266,40 +266,44 @@ settings for storage, Event Grid, Cosmos DB, ACR, the Foundry account and the fu
 Open **portal → Log Analytics workspaces → `log-<suffix>` → Logs** and try:
 
 ```kusto
-// upload-app container logs (the /upload HTTP handling)
-ContainerAppConsoleLogs_CL
-| where ContainerAppName_s contains "ca-upload" | order by TimeGenerated desc | take 50
-
-// function executions (worker telemetry via App Insights -> same workspace)
-AppTraces | where Message contains "AnalyzeImage" | order by TimeGenerated desc | take 20
-
-// blob uploads seen by the storage account (diagnostic settings on
-// blobServices/default -> resource-specific StorageBlobLogs table)
-StorageBlobLogs
-| where OperationName in ("PutBlob", "PutBlock", "PutBlockList")
-| project TimeGenerated, OperationName, Uri, StatusCode, CallerIpAddress
-| order by TimeGenerated desc | take 20
-
-// AI usage per call — via AllMetrics on the Foundry account (verified live: the
-// AzureOpenAIRequestUsage/Audit/Trace LOG categories do not emit rows for
-// project-endpoint calls; metrics appear within ~1-2 min). Also see
-// ai.azure.com -> project -> Monitoring for the same data in the portal.
-AzureMetrics
-| where ResourceProvider =~ "MICROSOFT.COGNITIVESERVICES"
-  and MetricName in ("AzureOpenAIRequests", "InputTokens", "OutputTokens", "TotalTokens", "Latency")
-| project TimeGenerated, MetricName, Total, UnitName, Resource| order by TimeGenerated desc | take 20
-
-// Cosmos data-plane operations (the function's output-binding writes)
-AzureDiagnostics
-| where ResourceProvider == "MICROSOFT.DOCUMENTDB" and Category == "DataPlaneRequests"
-| project TimeGenerated, OperationName, requestResourceType_s, statusCode_s, requestCharge_s
-| order by TimeGenerated desc | take 20
-
-// Event Grid: the system topic enables only 'DeliveryFailures', so this query shows failures
-// only. A SUCCESSFUL BlobCreated delivery is visible via the function instead:
-//   AppTraces | where Message contains "New blob detected(EventGrid)"
-AzureDiagnostics
-| where ResourceProvider == "MICROSOFT.EVENTGRID" | order by TimeGenerated desc | take 20
+let Start = ago(1h);
+let End   = now();
+union withsource=SourceTable
+(
+    ContainerAppConsoleLogs_CL
+    | where TimeGenerated between (Start .. End)
+    | where ContainerAppName_s == "ca-upload-kjqsqlrmoxvqs"
+    | where Log_s has "POST /upload"
+    | project TimeGenerated, Stage="1. upload app", Operation="POST /upload", ResultCode="", Details=Log_s
+),
+(
+    StorageBlobLogs
+    | where TimeGenerated between (Start .. End)
+    | where AccountName == "stkjqsqlrmoxvqs"
+    | where Uri has "imageanalysis/test.jpeg"
+    | where OperationName in~ ("PutBlob", "GetBlobProperties", "GetBlob")
+    | project TimeGenerated, Stage="2. blob storage", Operation=OperationName, ResultCode=StatusCode,
+              Details=strcat(Uri, " | CallerIp=", CallerIpAddress, " | ObjectKey=", ObjectKey)
+),
+(
+    AppTraces
+    | where TimeGenerated between (Start .. End)
+    | where Message has_any ("New blob detected(EventGrid)", "AnalyzeImage triggered", "Wrote Cosmos document")
+    | project TimeGenerated, Stage="3. function / analyzer", Operation=OperationName, ResultCode="", Details=Message
+),
+(
+    AzureDiagnostics
+    | where TimeGenerated between (Start .. End)
+    | where ResourceProvider =~ "MICROSOFT.DOCUMENTDB"
+    | where Category =~ "DataPlaneRequests"
+    | where requestResourceId_s has "/dbs/ImageAnalysis/colls/results"
+    | where OperationName in ("Read", "Create")
+    | project TimeGenerated, Stage="4. cosmos db", Operation=OperationName, ResultCode=statusCode_s,
+              Details=strcat(requestResourceType_s, " ", requestResourceId_s, " | charge=", requestCharge_s)
+)
+| project TimeGenerated, Stage, SourceTable, Operation, ResultCode, Details
+| order by TimeGenerated asc
+| take 5000
 ```
 
 Platform **metrics** (CPU, requests, RU/s, …) need no setup: **portal → any resource → Monitor →
