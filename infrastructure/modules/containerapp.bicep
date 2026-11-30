@@ -60,9 +60,9 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
   name: appName
   location: location
   tags: tags
-  identity: {
-    type: 'SystemAssigned' // used by the app code (DefaultAzureCredential) for blob uploads
-  }
+  // identity: {
+  //   type: 'SystemAssigned' // used by the app code (DefaultAzureCredential) for blob uploads
+  // }
   properties: {
     environmentId: environment.id
     configuration: {
