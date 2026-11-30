@@ -40,9 +40,10 @@ resource environment 'Microsoft.App/managedEnvironments@2025-07-01' = {
   name: environmentName
   location: location
   tags: tags
-  identity: {
-    type: 'SystemAssigned' // used by the platform to pull images from ACR
-  }
+  // NOTE: no environment-level `identity` on purpose. Express environments
+  // (e.g. Azure for Students) reject it with
+  // ExpressEnvironmentManagedIdentityNotSupported. ACR pulls use the app's own
+  // system identity instead (see the registry note on the app below).
   properties: {
     appLogsConfiguration: {
       destination: 'log-analytics'
