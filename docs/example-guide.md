@@ -314,7 +314,7 @@ flowchart LR
 1. Why does the CI build the image on the runner (`docker build`) instead of `az acr build`? Which SKU would ACR Tasks need?
 2. How does the GitHub runner authenticate to Azure without a service principal? What exactly is in the `AZURE_CLI_TOKENS` secret, and why must the fork be private?
 3. How does the runner authenticate to ACR for `docker push`? (`az acr login --expose-token`)
-4. Why does the container app pull from ACR with the admin user (username/password secret) instead of its managed identity?
+4. Why does the container app pull from ACR with the admin user (username/password secret) instead of its managed identity, and why is the registry entry set by the workflow rather than in the Bicep template?
 5. Why is the Event Grid subscription created only *after* `func publish`? What endpoint does it use and which system key authenticates it?
 6. Why does Flex Consumption need `--build local`? What breaks on macOS without the `PIP_*` env vars?
 7. Which model version is deployed and why not `gpt-4o-mini`? Where do you check deprecations?
@@ -412,7 +412,7 @@ flowchart LR
 - **P1-Q7:** placeholder MCR image revision until the real ACR image is pushed in Phase 2.
 - **P2-Q1:** `TasksOperationsNotAllowed` on student subs; ACR Tasks need Standard/Premium. Runner-side build + `az acr login --expose-token` works on Basic.
 - **P2-Q2:** base64 tar of `~/.azure` token store (msal_token_cache.json + azureProfile.json); workflows decode it into `$HOME/.azure` on the runner and run `az account set`. Public fork → anyone with write access can read secrets via a workflow.
-- **P2-Q4:** Express environments (e.g. Azure for Students) reject managed-identity registry auth (`ExpressRegistrySystemIdentityNotSupported`), so ACR has `adminUserEnabled: true` and the app's `registries` entry in Bicep uses the admin username plus an ACA secret holding the password. CI re-applies it with `registry set --username/--password`.
+- **P2-Q4:** Express environments (e.g. Azure for Students) reject managed-identity registry auth (`ExpressRegistrySystemIdentityNotSupported`), and did not accept the ACR credentials declared in the ARM request, so ACR has `adminUserEnabled: true` and the registry entry is set only by `containerapp-deploy` via `az containerapp registry set --username/--password` (Bicep always deploys the public placeholder image). `containerapp-deploy` runs automatically after every successful `infra-deploy` to restore the real image.
 - **P2-Q5:** the blob-extension webhook endpoint is validated against the published function; key = `blobs_extension` system key from `listkeys`.
 - **P2-Q6:** Flex has no remote/Oryx build; `--build local` runs pip on the host — on macOS without the `PIP_PLATFORM=manylinux2014_x86_64 PIP_PYTHON_VERSION=3.13 PIP_ABI=cp313 PIP_ONLY_BINARY=:all:` env vars (after `rm -rf .python_packages`) it packages macOS wheels → Linux host fails with `invalid ELF header` (cryptography `_rust.abi3.so`), 0 functions loaded.
 - **P2-Q7:** gpt-5-mini (2025-08-07); gpt-4o-mini (2024-07-18) is deprecating and rejected for new deployments (validation.md).
