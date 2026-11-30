@@ -12,7 +12,7 @@ param workspaceSharedKey string // Log Analytics shared key for the ACA environm
 param storageAccountName string
 param imageContainerName string
 
-@description('Image of the upload app. Default = public MCR placeholder (only needs to be pullable; its revision is unhealthy until the real image is pushed). infra-deploy passes the ACR image once pushed, so infra redeploys do not reset it.')
+@description('Image of the upload app. Default = public MCR placeholder (only needs to be pullable; its revision is unhealthy until the real image is pushed). Do not pass a private ACR image here: the app has no registry credentials in this template. containerapp-deploy.yml (triggered after every infra-deploy) puts the real image back.')
 param uploadAppImage string = 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'
 
 @description('Shared token required in the X-Upload-Token header of /upload (stored as an ACA secret, never in code). Pass your own value so it survives redeploys; otherwise a random GUID per deployment. Read back with: az containerapp secret show --secret-name upload-token.')
@@ -76,21 +76,15 @@ resource app 'Microsoft.App/containerApps@2025-07-01' = {
           name: 'upload-token'
           value: uploadToken
         }
-        {
-          name: 'acr-password'
-          value: acr.listCredentials().passwords[0].value
-        }
       ]
-      registries: [
-        {
-          server: acr.properties.loginServer
-          username: acr.listCredentials().username
-          passwordSecretRef: 'acr-password'
-        }
-      ]
-      // NOTE: registry auth uses the ACR admin user (password kept as an ACA secret).
-      // Managed-identity registry auth ('identity: system') is rejected on Express
-      // environments (ExpressRegistrySystemIdentityNotSupported), e.g. Azure for Students.
+      // NOTE: no `registries` entry here on purpose. This template only ever deploys
+      // the public MCR placeholder image. Express environments (e.g. Azure for
+      // Students) reject managed-identity registry auth
+      // (ExpressRegistrySystemIdentityNotSupported) and did not accept the ACR admin
+      // credentials declared in the ARM request ("Authentication failed when pulling
+      // container image ... Provide 'registryCredentials'"). containerapp-deploy.yml
+      // therefore sets the ACR admin user via `az containerapp registry set
+      // --username/--password` and then switches the app to the ACR image.
     }
     template: {
       containers: [
